@@ -9,6 +9,7 @@ const state = {
   unreadInbox: 0,
   parsedRows: [],
   parsedHeaders: [],
+  defaultMessageTemplate: '',
   sourceMode: 'web_file',
   lastPreview: null,
   workerStatus: null,
@@ -164,8 +165,12 @@ async function refreshHealthAndWaha() {
     if (health.config?.defaultCountryCode !== undefined) {
       $('country-code').value = health.config.defaultCountryCode;
     }
-    if (health.config?.defaultMessageTemplate && !$('template-input').value.trim()) {
-      $('template-input').value = health.config.defaultMessageTemplate;
+    if (health.config?.defaultMessageTemplate) {
+      state.defaultMessageTemplate = health.config.defaultMessageTemplate;
+      if (!$('template-input').value.trim()) {
+        $('template-input').value = health.config.defaultMessageTemplate;
+      }
+      renderTemplateRemoveChips();
     }
     updateWorkerPill(health.worker);
   } catch (err) {
@@ -442,11 +447,104 @@ function populateColumns(parsed) {
         const end = area.selectionEnd ?? area.value.length;
         area.value = area.value.slice(0, start) + token + area.value.slice(end);
         area.focus();
+        renderTemplateRemoveChips();
       },
     });
     chips.appendChild(chip);
   }
 }
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractTemplateVarsFromText(text) {
+  const seen = new Map();
+  const matches = text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g);
+  for (const m of matches) {
+    const raw = m[1].trim();
+    const key = raw.toLowerCase();
+    if (raw && !seen.has(key)) {
+      seen.set(key, raw);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function removeVariableFromTemplate(templateText, varName) {
+  const escaped = escapeRegExp(varName.trim());
+  const parentheticalRegex = new RegExp(`\\s*\\([^()]*\\{\\{\\s*${escaped}\\s*\\}\\}[^()]*\\)`, 'gi');
+  const directRegex = new RegExp(`\\{\\{\\s*${escaped}\\s*\\}\\}`, 'gi');
+
+  return templateText
+    .split('\n')
+    .map((line) => {
+      if (/^\s*---\s*$/.test(line)) {
+        return '---';
+      }
+      let cleaned = line.replace(parentheticalRegex, '').replace(directRegex, '');
+      cleaned = cleaned
+        .replace(/\(\s*\)/g, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+([,.;:!?])/g, '$1')
+        .trim();
+      if (/^[,.;:-]+\s*/.test(cleaned)) {
+        cleaned = cleaned.replace(/^[,.;:-]+\s*/, '');
+        if (cleaned.length > 0) {
+          cleaned = cleaned[0].toUpperCase() + cleaned.slice(1);
+        }
+      }
+      return cleaned;
+    })
+    .join('\n');
+}
+
+function renderTemplateRemoveChips() {
+  const container = $('template-remove-chips');
+  if (!container) return;
+  const area = $('template-input');
+  const text = area.value || '';
+  const vars = extractTemplateVarsFromText(text);
+
+  container.replaceChildren();
+  for (const varName of vars) {
+    container.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'chip chip-remove',
+        title: `Quitar {{${varName}}} de toda la plantilla y sus variantes`,
+        textContent: `✕ Quitar {{${varName}}}`,
+        onclick: () => {
+          area.value = removeVariableFromTemplate(area.value, varName);
+          $('btn-submit-batch').disabled = true;
+          renderTemplateRemoveChips();
+          showAlert(`Se quitó {{${varName}}} de toda la plantilla y sus variantes.`, 'info');
+        },
+      })
+    );
+  }
+
+  if (state.defaultMessageTemplate && text.trim() !== state.defaultMessageTemplate.trim()) {
+    container.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'chip chip-restore',
+        title: 'Restaurar la plantilla predeterminada completa',
+        textContent: '↺ Restaurar plantilla',
+        onclick: () => {
+          area.value = state.defaultMessageTemplate;
+          $('btn-submit-batch').disabled = true;
+          renderTemplateRemoveChips();
+          showAlert('Plantilla predeterminada restaurada.', 'ok');
+        },
+      })
+    );
+  }
+}
+
+$('template-input').addEventListener('input', () => {
+  renderTemplateRemoveChips();
+});
 
 $('file-input').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
