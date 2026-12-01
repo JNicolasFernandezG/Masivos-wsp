@@ -83,4 +83,10 @@ CREATE TABLE IF NOT EXISTS sso_used_jtis (
 
 CREATE INDEX IF NOT EXISTS idx_sso_used_jtis_expires
   ON sso_used_jtis (expires_at);
+
+CREATE TABLE IF NOT EXISTS conversation_dismissals (
+  chat_id TEXT PRIMARY KEY,
+  dismissed_until_ts INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;

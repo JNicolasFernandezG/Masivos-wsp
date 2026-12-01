@@ -57,6 +57,15 @@ export function createMessageRoutes(deps: MessageRouteDeps): FastifyPluginAsync 
       };
     });
 
+    fastify.post('/api/conversations/:chatId/dismiss', async (req, reply) => {
+      const chatId = ((req.params as { chatId?: string }).chatId ?? '').trim();
+      if (!chatId) {
+        return reply.status(400).send({ ok: false, error: 'chatId inválido.' });
+      }
+      const result = deps.messageRepo.dismissConversation(chatId);
+      return { ok: true, ...result };
+    });
+
     fastify.post('/api/messages/reply', async (req, reply) => {
       const parsed = replySchema.safeParse(req.body);
       if (!parsed.success) {

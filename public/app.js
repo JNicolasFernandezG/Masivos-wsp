@@ -1064,6 +1064,17 @@ $('btn-clear-batches').addEventListener('click', async () => {
   }
 });
 
+async function dismissConversation(chatId) {
+  try {
+    await apiFetch(`/api/conversations/${encodeURIComponent(chatId)}/dismiss`, {
+      method: 'POST',
+    });
+    await loadConversations();
+  } catch (err) {
+    showAlert(err.message, 'err');
+  }
+}
+
 // --- Inbox / Mensajes entrantes y respuestas ---
 async function loadConversations() {
   try {
@@ -1080,7 +1091,10 @@ async function loadConversations() {
     const list = $('conversations-list');
     const conversations = data.conversations || [];
 
-    const unansweredCount = conversations.filter((c) => c.last_direction === 'IN').length;
+    const isConvUnanswered = (c) =>
+      typeof c.needs_reply === 'boolean' ? c.needs_reply : c.last_direction === 'IN';
+
+    const unansweredCount = conversations.filter(isConvUnanswered).length;
     state.unreadInbox = unansweredCount;
     const badge = $('inbox-badge');
     if (unansweredCount > 0) {
@@ -1088,6 +1102,16 @@ async function loadConversations() {
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
+    }
+
+    const dismissHeaderBtn = $('btn-dismiss-chat');
+    if (dismissHeaderBtn) {
+      const activeConv = conversations.find((c) => c.chat_id === state.selectedChatId);
+      if (activeConv && isConvUnanswered(activeConv)) {
+        dismissHeaderBtn.classList.remove('hidden');
+      } else {
+        dismissHeaderBtn.classList.add('hidden');
+      }
     }
 
     if (conversations.length === 0) {
@@ -1099,7 +1123,7 @@ async function loadConversations() {
 
     list.replaceChildren();
     for (const c of conversations) {
-      const isUnanswered = c.last_direction === 'IN';
+      const isUnanswered = isConvUnanswered(c);
       const title = c.sender_name
         ? `${c.sender_name} (${c.sender_phone || c.chat_id})`
         : c.sender_phone || c.chat_id;
@@ -1112,9 +1136,21 @@ async function loadConversations() {
         [
           el('div', { className: 'card-header' }, [
             el('strong', { textContent: title }),
-            el('div', { className: 'row gap-xs' }, [
+            el('div', { className: 'row wrap gap-xs' }, [
               ...(isUnanswered
-                ? [el('span', { className: 'unanswered-tag', textContent: 'Sin responder' })]
+                ? [
+                    el('span', { className: 'unanswered-tag', textContent: 'Sin responder' }),
+                    el('button', {
+                      type: 'button',
+                      className: 'btn btn-secondary btn-sm',
+                      textContent: 'Desmarcar',
+                      title: 'Quitar marca verde de sin responder',
+                      onclick: (e) => {
+                        e.stopPropagation();
+                        dismissConversation(c.chat_id);
+                      },
+                    }),
+                  ]
                 : []),
               el('span', { className: 'muted', textContent: formatDateTime(c.last_timestamp) }),
             ]),
@@ -1198,6 +1234,7 @@ function resetChatView() {
   state.selectedChatId = null;
   state.unreadInbox = 0;
   $('inbox-badge').classList.add('hidden');
+  $('btn-dismiss-chat')?.classList.add('hidden');
   $('chat-title').textContent = 'Historial de mensajes';
   $('chat-subtitle').textContent =
     'Selecciona una conversación para ver mensajes y responder.';
@@ -1242,6 +1279,12 @@ async function syncWahaMessages({ silent = false } = {}) {
     if (btn) btn.disabled = false;
   }
 }
+
+$('btn-dismiss-chat')?.addEventListener('click', () => {
+  if (state.selectedChatId) {
+    dismissConversation(state.selectedChatId);
+  }
+});
 
 $('btn-sync-inbox').addEventListener('click', () => syncWahaMessages({ silent: false }));
 $('btn-refresh-inbox').addEventListener('click', loadConversations);

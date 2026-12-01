@@ -30,6 +30,7 @@ export interface ConversationSummary {
   last_direction: MessageDirection;
   last_timestamp: number;
   message_count: number;
+  needs_reply: boolean;
 }
 
 export interface SaveMessageInput {
@@ -193,19 +194,52 @@ export class MessageRepository {
           r.body AS last_body,
           r.direction AS last_direction,
           r.timestamp_unix AS last_timestamp,
-          r.message_count AS message_count
+          r.message_count AS message_count,
+          CASE
+            WHEN r.direction = 'IN' AND r.timestamp_unix > COALESCE(d.dismissed_until_ts, 0) THEN 1
+            ELSE 0
+          END AS needs_reply
         FROM ranked r
+        LEFT JOIN conversation_dismissals d ON d.chat_id = r.chat_id
         WHERE r.rn = 1
         ORDER BY r.timestamp_unix DESC, r.id DESC
         LIMIT ?`
       )
       .all(limit) as Record<string, unknown>[];
 
-    return toPlainRows(rows) as unknown as ConversationSummary[];
+    return toPlainRows(rows).map((row) => ({
+      ...(row as unknown as Omit<ConversationSummary, 'needs_reply'>),
+      needs_reply: Boolean(row.needs_reply),
+    }));
+  }
+
+  dismissConversation(chatId: string): { chatId: string; dismissedUntilTs: number } {
+    const latest = this.db
+      .prepare('SELECT MAX(timestamp_unix) AS max_ts FROM messages WHERE chat_id = ?')
+      .get(chatId) as { max_ts?: number | null } | undefined;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const dismissedUntilTs =
+      typeof latest?.max_ts === 'number' && Number.isFinite(latest.max_ts)
+        ? latest.max_ts
+        : nowSec;
+    const nowIso = new Date().toISOString();
+
+    this.db
+      .prepare(
+        `INSERT INTO conversation_dismissals (chat_id, dismissed_until_ts, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(chat_id) DO UPDATE SET
+           dismissed_until_ts = MAX(conversation_dismissals.dismissed_until_ts, excluded.dismissed_until_ts),
+           updated_at = excluded.updated_at`
+      )
+      .run(chatId, dismissedUntilTs, nowIso);
+
+    return { chatId, dismissedUntilTs };
   }
 
   clearAllMessages(): { deletedMessages: number } {
     const res = this.db.prepare('DELETE FROM messages').run();
+    this.db.prepare('DELETE FROM conversation_dismissals').run();
     return { deletedMessages: Number(res.changes) };
   }
 

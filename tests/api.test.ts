@@ -977,4 +977,76 @@ describe('HTTP API integration', () => {
     await app.close();
     db.close();
   });
+
+  it('permite desmarcar una conversación sin responder y la vuelve a marcar si llega un mensaje nuevo', async () => {
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      DATABASE_PATH: ':memory:',
+      WORKER_ENABLED: 'false',
+    });
+    const db = createDatabase(':memory:');
+    const { app, messageRepo } = buildApp({
+      config,
+      db,
+      wahaClient: createMockWaha(),
+      logger: false,
+    });
+
+    const chatId = '5491177778888@c.us';
+    messageRepo.saveMessage({
+      wahaMessageId: 'msg-dismiss-1',
+      sessionName: 'default',
+      eventType: 'message',
+      direction: 'IN',
+      fromMe: false,
+      chatId,
+      rawChatId: chatId,
+      senderPhone: '5491177778888',
+      senderName: 'Cliente',
+      body: 'Gracias!',
+      messageType: 'chat',
+      hasMedia: false,
+      ack: null,
+      timestampUnix: 1764200000,
+      payloadJson: '{}',
+    });
+
+    const before = await app.inject({ method: 'GET', url: '/api/conversations' });
+    expect(before.json().conversations[0].needs_reply).toBe(true);
+
+    const dismissRes = await app.inject({
+      method: 'POST',
+      url: `/api/conversations/${encodeURIComponent(chatId)}/dismiss`,
+    });
+    expect(dismissRes.statusCode).toBe(200);
+    expect(dismissRes.json().ok).toBe(true);
+
+    const afterDismiss = await app.inject({ method: 'GET', url: '/api/conversations' });
+    expect(afterDismiss.json().conversations[0].needs_reply).toBe(false);
+
+    // Si el cliente vuelve a escribir después, vuelve a marcarse automáticamente
+    messageRepo.saveMessage({
+      wahaMessageId: 'msg-dismiss-2',
+      sessionName: 'default',
+      eventType: 'message',
+      direction: 'IN',
+      fromMe: false,
+      chatId,
+      rawChatId: chatId,
+      senderPhone: '5491177778888',
+      senderName: 'Cliente',
+      body: 'Tengo otra consulta',
+      messageType: 'chat',
+      hasMedia: false,
+      ack: null,
+      timestampUnix: 1764200100,
+      payloadJson: '{}',
+    });
+
+    const afterNewMsg = await app.inject({ method: 'GET', url: '/api/conversations' });
+    expect(afterNewMsg.json().conversations[0].needs_reply).toBe(true);
+
+    await app.close();
+    db.close();
+  });
 });
