@@ -16,6 +16,14 @@ export interface WahaSendTextResult {
   raw: unknown;
 }
 
+export interface WahaSendMediaParams {
+  chatId: string;
+  mimetype: string;
+  filename: string;
+  dataBase64: string;
+  caption?: string;
+}
+
 export interface WahaChatSummary {
   id: string;
   name?: string | null;
@@ -31,6 +39,8 @@ export interface WahaClient {
   getQrCode(session: string): Promise<WahaQrResponse>;
   requestPairingCode(session: string, phoneNumber: string): Promise<{ code: string }>;
   sendText(session: string, chatId: string, text: string): Promise<WahaSendTextResult>;
+  sendMedia?(session: string, params: WahaSendMediaParams): Promise<WahaSendTextResult>;
+  downloadMedia?(mediaUrl: string): Promise<{ buffer: Buffer; contentType: string }>;
   resolveLidToPhone(session: string, lid: string): Promise<{ lid: string; pn: string | null } | null>;
   listChats?(session: string, limit?: number): Promise<WahaChatSummary[]>;
   getChatMessages?(
@@ -264,6 +274,74 @@ export class HttpWahaClient implements WahaClient {
     return {
       id: idField,
       raw: data,
+    };
+  }
+
+  async sendMedia(
+    session: string,
+    params: WahaSendMediaParams
+  ): Promise<WahaSendTextResult> {
+    const isRasterImage =
+      params.mimetype.toLowerCase().startsWith('image/') &&
+      !params.mimetype.toLowerCase().includes('svg');
+    const endpoint = isRasterImage ? '/api/sendImage' : '/api/sendFile';
+    const data = await this.requestJson<Record<string, unknown>>('POST', endpoint, {
+      session,
+      chatId: params.chatId,
+      caption: params.caption ?? '',
+      file: {
+        mimetype: params.mimetype || 'application/octet-stream',
+        filename: params.filename || 'archivo',
+        data: params.dataBase64,
+      },
+    });
+
+    const idField =
+      typeof data?.id === 'string'
+        ? data.id
+        : typeof (data?.id as Record<string, unknown> | undefined)?._serialized === 'string'
+          ? String((data?.id as Record<string, unknown>)._serialized)
+          : null;
+
+    return {
+      id: idField,
+      raw: data,
+    };
+  }
+
+  async downloadMedia(mediaUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
+    let pathname = '';
+    try {
+      const parsed = new URL(mediaUrl, this.baseUrl);
+      pathname = parsed.pathname + parsed.search;
+    } catch {
+      throw new WahaApiError('URL de archivo multimedia inválida.', 400);
+    }
+
+    if (!pathname.startsWith('/api/files/')) {
+      throw new WahaApiError('Solo se permiten descargas desde /api/files/ de WAHA.', 403);
+    }
+
+    const res = await fetch(`${this.baseUrl}${pathname}`, {
+      method: 'GET',
+      headers: this.buildHeaders({ Accept: '*/*' }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new WahaApiError(
+        `No se pudo descargar el archivo desde WAHA (${res.status}).`,
+        res.status,
+        text
+      );
+    }
+
+    const arrayBuf = await res.arrayBuffer();
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    return {
+      buffer: Buffer.from(arrayBuf),
+      contentType,
     };
   }
 

@@ -663,6 +663,37 @@ th {
   border: 1px solid rgba(34, 197, 94, 0.55);
 }
 
+.reply-file-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.85rem;
+  color: var(--info);
+}
+
+.media-download-link {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--info);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.media-download-link:hover {
+  background: rgba(56, 189, 248, 0.24);
+  text-decoration: underline;
+}
+
 .chat-card {
   display: flex;
   flex-direction: column;

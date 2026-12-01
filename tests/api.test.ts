@@ -1049,4 +1049,120 @@ describe('HTTP API integration', () => {
     await app.close();
     db.close();
   });
+
+  it('envía archivos adjuntos vía /api/messages/reply-media sin guardarlos en SQLite y permite descargar adjuntos recibidos', async () => {
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      DATABASE_PATH: ':memory:',
+      WORKER_ENABLED: 'false',
+    });
+    const db = createDatabase(':memory:');
+    const sendMedia = vi.fn().mockResolvedValue({ id: 'waha-media-out-1', raw: {} });
+    const downloadMedia = vi.fn().mockResolvedValue({
+      buffer: Buffer.from('FAKE-IMAGE-BYTES'),
+      contentType: 'image/jpeg',
+    });
+
+    const { app, messageRepo } = buildApp({
+      config,
+      db,
+      wahaClient: createMockWaha({ sendMedia, downloadMedia }),
+      logger: false,
+    });
+
+    const boundary = '----MasivosTestBoundary';
+    const pdfContent = '%PDF-1.4 sample';
+    const multipartPayload = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="chatId"',
+      '',
+      '5491177779999@c.us',
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="text"',
+      '',
+      'Adjunto resumen de cuenta',
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="file"; filename="resumen.pdf"',
+      'Content-Type: application/pdf',
+      '',
+      pdfContent,
+      `--${boundary}--`,
+      '',
+    ].join('\r\n');
+
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: '/api/messages/reply-media',
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: multipartPayload,
+    });
+
+    expect(uploadRes.statusCode).toBe(200);
+    expect(sendMedia).toHaveBeenCalledTimes(1);
+    expect(sendMedia).toHaveBeenCalledWith(
+      'default',
+      expect.objectContaining({
+        chatId: '5491177779999@c.us',
+        filename: 'resumen.pdf',
+        mimetype: 'application/pdf',
+        caption: 'Adjunto resumen de cuenta',
+        dataBase64: Buffer.from(pdfContent).toString('base64'),
+      })
+    );
+    const savedOut = uploadRes.json().message;
+    expect(savedOut.body).toContain('Adjunto resumen de cuenta');
+    expect(savedOut.body).toContain('[Archivo enviado: resumen.pdf]');
+    expect(savedOut.payload_json).not.toContain(Buffer.from(pdfContent).toString('base64'));
+
+    // Ahora probamos descarga de archivo recibido vía GET /api/messages/:id/media
+    const { record: incoming } = messageRepo.saveMessage({
+      wahaMessageId: 'waha-in-media-1',
+      sessionName: 'default',
+      eventType: 'message',
+      direction: 'IN',
+      fromMe: false,
+      chatId: '5491177779999@c.us',
+      rawChatId: '5491177779999@c.us',
+      senderPhone: '5491177779999',
+      senderName: 'Cliente',
+      body: 'Te paso comprobante',
+      messageType: 'image',
+      hasMedia: true,
+      ack: null,
+      timestampUnix: 1764200500,
+      payloadJson: JSON.stringify({
+        payload: {
+          media: {
+            url: 'http://waha:3000/api/files/default/comprobante.jpg',
+            mimetype: 'image/jpeg',
+            filename: 'comprobante.jpg',
+          },
+        },
+      }),
+    });
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/api/messages?chatId=5491177779999@c.us',
+    });
+    const incomingListed = listRes
+      .json()
+      .messages.find((m: { id: number }) => m.id === incoming.id);
+    expect(incomingListed.has_downloadable_media).toBe(true);
+    expect(incomingListed.media_filename).toBe('comprobante.jpg');
+
+    const dlRes = await app.inject({
+      method: 'GET',
+      url: `/api/messages/${incoming.id}/media`,
+    });
+    expect(dlRes.statusCode).toBe(200);
+    expect(dlRes.headers['content-type']).toContain('image/jpeg');
+    expect(dlRes.headers['content-disposition']).toContain('attachment; filename="comprobante.jpg"');
+    expect(dlRes.body).toBe('FAKE-IMAGE-BYTES');
+
+    await app.close();
+    db.close();
+  });
 });

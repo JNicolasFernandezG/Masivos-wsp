@@ -127,6 +127,13 @@ export class MessageRepository {
     };
   }
 
+  getMessageById(id: number): StoredMessageRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM messages WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? (toPlainRow(row) as unknown as StoredMessageRecord) : null;
+  }
+
   listMessages(options: {
     chatId?: string;
     direction?: MessageDirection;

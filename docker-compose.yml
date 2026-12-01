@@ -25,6 +25,9 @@ services:
       - WHATSAPP_HOOK_URL=${WHATSAPP_HOOK_URL:-http://app:4000/api/webhooks/waha}
       - WHATSAPP_HOOK_EVENTS=message,message.any,session.status
       - WHATSAPP_HOOK_HMAC_KEY=${WAHA_WEBHOOK_HMAC_KEY:-}
+      - WHATSAPP_DOWNLOAD_MEDIA=${WHATSAPP_DOWNLOAD_MEDIA:-true}
+      - WHATSAPP_FILES_LIFETIME=${WHATSAPP_FILES_LIFETIME:-604800}
+      - WHATSAPP_FILES_MIMETYPES=${WHATSAPP_FILES_MIMETYPES:-image/jpeg,image/png,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,audio/ogg}
       - WAHA_GOWS_DEVICE_REQUIRE_FULL_SYNC=false
       - WAHA_CLIENT_DEVICE_NAME=${WAHA_CLIENT_DEVICE_NAME:-Asistodo}
       - WAHA_CLIENT_BROWSER_NAME=${WAHA_CLIENT_BROWSER_NAME:-Desktop}

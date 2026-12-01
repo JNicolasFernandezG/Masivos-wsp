@@ -1215,12 +1215,24 @@ async function selectConversation(chatId) {
       const originInfo =
         m.raw_chat_id && m.raw_chat_id !== m.chat_id ? ` · origen ${m.raw_chat_id}` : '';
       const metaText = `${m.direction === 'IN' ? m.sender_name || m.chat_id : 'Enviado'} · ${formatDateTime(m.timestamp_unix)}${originInfo}`;
-      stream.appendChild(
-        el('div', { className: `msg-bubble ${m.direction}` }, [
-          el('div', { className: 'msg-meta', textContent: metaText }),
-          el('div', { textContent: m.body || `[${m.message_type}]` }),
-        ])
-      );
+      const children = [
+        el('div', { className: 'msg-meta', textContent: metaText }),
+        el('div', { textContent: m.body || `[${m.message_type}]` }),
+      ];
+      if (m.has_downloadable_media) {
+        const label = m.media_filename
+          ? `📎 Descargar ${m.media_filename}`
+          : '📎 Descargar archivo / foto';
+        children.push(
+          el('a', {
+            className: 'media-download-link',
+            href: `/api/messages/${m.id}/media`,
+            download: m.media_filename || '',
+            textContent: label,
+          })
+        );
+      }
+      stream.appendChild(el('div', { className: `msg-bubble ${m.direction}` }, children));
     }
     stream.scrollTop = stream.scrollHeight;
   } catch (err) {
@@ -1316,24 +1328,84 @@ $('inbox-search').addEventListener('input', () => {
   loadConversations();
 });
 
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function renderReplyFilePreview() {
+  const input = $('reply-file');
+  const box = $('reply-file-preview');
+  if (!input || !box) return;
+  const file = input.files?.[0];
+  if (!file) {
+    box.classList.add('hidden');
+    box.replaceChildren();
+    return;
+  }
+  box.classList.remove('hidden');
+  box.replaceChildren(
+    el('span', { textContent: `📎 ${file.name} (${formatFileSize(file.size)})` }),
+    el('button', {
+      type: 'button',
+      className: 'btn btn-secondary btn-sm',
+      textContent: '✕ Quitar',
+      onclick: () => {
+        input.value = '';
+        renderReplyFilePreview();
+      },
+    })
+  );
+}
+
+$('btn-attach-file')?.addEventListener('click', () => {
+  $('reply-file')?.click();
+});
+
+$('reply-file')?.addEventListener('change', () => {
+  renderReplyFilePreview();
+});
+
 $('reply-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const chatId = $('reply-chat-id').value.trim();
   const text = $('reply-text').value.trim();
-  if (!chatId || !text) return;
+  const fileInput = $('reply-file');
+  const file = fileInput?.files?.[0] ?? null;
+  if (!chatId || (!text && !file)) return;
+
+  const sendBtn = $('btn-reply-send');
+  if (sendBtn) sendBtn.disabled = true;
 
   try {
-    const res = await apiFetch('/api/messages/reply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatId, text }),
-    });
+    let res;
+    if (file) {
+      const formData = new FormData();
+      formData.append('chatId', chatId);
+      if (text) formData.append('text', text);
+      formData.append('file', file);
+      res = await apiFetch('/api/messages/reply-media', {
+        method: 'POST',
+        body: formData,
+      });
+      fileInput.value = '';
+      renderReplyFilePreview();
+    } else {
+      res = await apiFetch('/api/messages/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId, text }),
+      });
+    }
     $('reply-text').value = '';
     const resolvedChatId = res.message?.chat_id || chatId;
     await selectConversation(resolvedChatId);
     await loadConversations();
   } catch (err) {
     showAlert(err.message, 'err');
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
   }
 });
 

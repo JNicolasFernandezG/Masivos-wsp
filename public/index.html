@@ -331,14 +331,23 @@
                 placeholder="chatId o teléfono (ej: 5491112345678@c.us)"
                 required
               />
+              <div id="reply-file-preview" class="reply-file-preview hidden"></div>
+              <input id="reply-file" type="file" class="hidden" />
               <div class="row gap-sm">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  id="btn-attach-file"
+                  title="Adjuntar PDF, Word, Excel, imagen o cualquier archivo (máx. 20 MB)"
+                >
+                  📎 Adjuntar
+                </button>
                 <input
                   id="reply-text"
                   type="text"
-                  placeholder="Escribe una respuesta..."
-                  required
+                  placeholder="Escribe una respuesta o comentario del archivo..."
                 />
-                <button type="submit" class="btn btn-primary">Enviar</button>
+                <button type="submit" class="btn btn-primary" id="btn-reply-send">Enviar</button>
               </div>
             </form>
           </div>
